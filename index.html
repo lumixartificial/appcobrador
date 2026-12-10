@@ -4813,6 +4813,10 @@ const paymentDayLabelHtml = `
         /* STREAMING_CHUNK: Función updateTodaysRouteList Completa y Segura */
 
         function updateTodaysRouteList() {
+            const now = new Date();
+            const today = new Date(now);
+            if (today.getHours() < 5) today.setDate(today.getDate() - 1);
+            today.setHours(0, 0, 0, 0);
             let clientsForRoute = [];
 
             allClients.forEach(client => {
@@ -4820,10 +4824,25 @@ const paymentDayLabelHtml = `
                 if (client.isBlacklisted === true) return;
 
                 client.loans.forEach((loan, index) => {
-                    const details = calculateLoanDetails(loan);
+                    const details = calculateLoanDetails(loan, now);
                     if (details.status === 'finished') return;
 
-                    if (shouldCollectToday(loan, details)) {
+                    // A agenda define a rota; pagamentos anteriores não antecipam a retirada.
+                    const scheduleStart = getScheduleIterationStartDate(loan);
+                    const frequency = loan.paymentFrequency || 'daily';
+                    let isScheduledToday = false;
+                    if (scheduleStart && today >= scheduleStart) {
+                        if (frequency === 'daily') {
+                            const paymentDays = Array.isArray(loan.paymentDays) && loan.paymentDays.length
+                                ? loan.paymentDays : [1, 2, 3, 4, 5, 6];
+                            isScheduledToday = paymentDays.map(Number).includes(today.getDay());
+                        } else if (frequency === 'weekly') isScheduledToday = isWeeklyPaymentDay(loan, today);
+                        else if (frequency === 'biweekly') isScheduledToday = isBiweeklyPaymentDay(loan, today);
+                        else if (frequency === 'monthly') isScheduledToday = isMonthlyPaymentDay(loan, today);
+                    }
+                    const isOverdue = details.overdueInstallments > 0 || details.lateDays > 0;
+                    const hasPaymentToday = paymentDaySummary(loan, now).registered;
+                    if ((isScheduledToday || isOverdue) && !hasPaymentToday) {
                         clientsForRoute.push({ 
                             client, 
                             loan: { ...loan, status: details.status, lateDays: details.lateDays, overdueInstallments: details.overdueInstallments, amountDueToday: details.amountDueToday }, 
