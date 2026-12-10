@@ -1,11 +1,10 @@
-const SW_VERSION = "v6.11-listagem-todos-20261209";
+const SW_VERSION = "v6.12-rollback-listagem-20261210";
 const CACHE_PREFIX = 'lumix-cobrador-';
 const SHELL_CACHE = `${CACHE_PREFIX}shell-${SW_VERSION}`;
 const RUNTIME_CACHE = `${CACHE_PREFIX}runtime-${SW_VERSION}`;
 const APP_SHELL = [
   './',
   './index.html',
-  './daily-listings.mjs?v=20261209-listagem-todos',
   './manifest.json',
   './MotoIcono.png',
   './loan-calculations.js?v=20261124-parcelas-atrasadas',
