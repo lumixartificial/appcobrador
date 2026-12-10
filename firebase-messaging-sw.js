@@ -1,10 +1,11 @@
-const SW_VERSION = "v6.12-rollback-listagem-20261210";
+const SW_VERSION = "v6.13-listagem-completa-20261210";
 const CACHE_PREFIX = 'lumix-cobrador-';
 const SHELL_CACHE = `${CACHE_PREFIX}shell-${SW_VERSION}`;
 const RUNTIME_CACHE = `${CACHE_PREFIX}runtime-${SW_VERSION}`;
 const APP_SHELL = [
   './',
   './index.html',
+  './daily-listings.mjs?v=20261210-listagem-completa',
   './manifest.json',
   './MotoIcono.png',
   './loan-calculations.js?v=20261124-parcelas-atrasadas',
@@ -30,6 +31,7 @@ self.addEventListener('install', event => {
     const shell = await caches.open(SHELL_CACHE);
     await shell.addAll(APP_SHELL);
     const runtime = await caches.open(RUNTIME_CACHE);
+    await runtime.put('./daily-listings.mjs?v=20261210-listagem-completa', await shell.match('./daily-listings.mjs?v=20261210-listagem-completa'));
     await Promise.allSettled(OPTIONAL_STATIC_ASSETS.map(url => runtime.add(url)));
     await self.skipWaiting();
   })());
