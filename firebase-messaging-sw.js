@@ -1,4 +1,4 @@
-const SW_VERSION = "v6.15-rota-agendada-20261210";
+const SW_VERSION = "v6.18-sem-cadastro-completo-20261211";
 const CACHE_PREFIX = 'lumix-cobrador-';
 const SHELL_CACHE = `${CACHE_PREFIX}shell-${SW_VERSION}`;
 const RUNTIME_CACHE = `${CACHE_PREFIX}runtime-${SW_VERSION}`;
