@@ -47,8 +47,27 @@ export function getRenewalInfo(client,loanIndex){
  for(let i=loanIndex-1;i>=0;i--){const proof=paidBefore(loans[i],created.min);if(proof)return {isRenewal:true,previousLoanIndex:i,...proof};}
  return {isRenewal:false,source:'unknown'};
 }
-export function renewalBadgeHtml(client,loanIndex,status,lang='pt'){
+// Use the existing schedule calculator on an unpaid projection; never change the stored loan.
+// Advance payments must not postpone the badge to a later route day.
+function badgeDayKey(value, scheduledDate = false) {
+ const bounds=dateBounds(value);if(!bounds)return null;
+ const date=new Date(bounds.min);
+ if(bounds.precise&&!scheduledDate&&date.getHours()<5)date.setDate(date.getDate()-1);
+ return [date.getFullYear(),String(date.getMonth()+1).padStart(2,'0'),String(date.getDate()).padStart(2,'0')].join('-');
+}
+export function firstRouteDayKey(loan,calculateLoanDetails){
+ const start=dateBounds(loan?.startDate);if(!start||typeof calculateLoanDetails!=='function')return null;
+ const opened=new Date(start.min);if(!start.precise)opened.setHours(12,0,0,0);
+ const projection={...loan,status:'active',paid:0,initialMigratedAmount:0,history:[]};
+ const details=calculateLoanDetails(projection,opened);
+ if(details.status==='finished')return null;
+ if(details.amountDueToday>0||details.overdueInstallments>0||details.lateDays>0)return badgeDayKey(opened);
+ return badgeDayKey(details.nextDueDate,true);
+}
+export function renewalBadgeHtml(client,loanIndex,status,lang='pt',calculateLoanDetails,now=new Date()){
  if(status==='finished'||!getRenewalInfo(client,loanIndex).isRenewal)return '';
+ const firstDay=firstRouteDayKey(client.loans[loanIndex],calculateLoanDetails);
+ if(!firstDay||firstDay!==badgeDayKey(now))return ''; 
  const text={pt:'RENOVADO',es:'RENOVADO',en:'RENEWED'}[lang]||'RENOVADO';
  return `<span class="loan-renewal-badge" style="display:inline-flex;align-items:center;white-space:nowrap;font-size:0.65em;font-weight:700;line-height:1.35;padding:2px 7px;margin:3px 0 0 6px;border:1px solid #d8b4fe;border-radius:10px;background:#f3e8ff;color:#7e22ce;letter-spacing:0.3px;">${text}</span>`;
 }

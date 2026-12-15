@@ -953,7 +953,7 @@
 
     <script type="module">
         import { openPhotoCropper, saveProfilePhoto, uploadProfilePhoto } from './profile-photo.mjs?v=20261211-fotos-1';
-        import { createRenewalInfo, renewalBadgeHtml } from "./loan-renewal.mjs?v=20261214-renovado-1";
+        import { createRenewalInfo, renewalBadgeHtml } from "./loan-renewal.mjs?v=20261214-renovado-primeiro-dia-2";
         import { paymentDaySummary, shouldCollectToday, operationalDayKey } from "./daily-listings.mjs?v=20261210-listagem-completa";
         import { calculateLoanDetails } from "./loan-calculations.js?v=20261124-parcelas-atrasadas";
         import { createPaymentTimingSnapshot, readPaymentTiming } from "./payment-timing.mjs?v=20261103-1600";
@@ -4507,7 +4507,7 @@ const paymentDayLabelHtml = `
                         <h4 class="client-name" style="margin: 0; font-size: 1.1em; color: var(--text-primary); font-weight: 700; line-height: 1.2; display: flex; align-items: center; flex-wrap: wrap;">
                             ${client.name} 
                             ${loanIndexBadge}
-                            ${renewalBadgeHtml(client, loanIndex, displayLoan.status, langCode)}
+                            ${renewalBadgeHtml(client, loanIndex, displayLoan.status, langCode, calculateLoanDetails)}
                         </h4>
                         ${paymentDayLabelHtml}
                         <button class="collection-wp-btn" 
