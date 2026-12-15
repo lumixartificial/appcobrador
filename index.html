@@ -952,6 +952,7 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.5.12/cropper.min.js"></script>
 
     <script type="module">
+        import { openPhotoCropper, saveProfilePhoto, uploadProfilePhoto } from './profile-photo.mjs?v=20261211-fotos-1';
         import { createRenewalInfo, renewalBadgeHtml } from "./loan-renewal.mjs?v=20261214-renovado-1";
         import { paymentDaySummary, shouldCollectToday, operationalDayKey } from "./daily-listings.mjs?v=20261210-listagem-completa";
         import { calculateLoanDetails } from "./loan-calculations.js?v=20261124-parcelas-atrasadas";
@@ -7200,8 +7201,7 @@ if (preSaleBtn) {
                         const profileStorageRef = ref(storage, `companies/${currentCompanyId}/clients/${savedClientId}/profile.jpg`);
                         try {
                             if (clientProfileBlob) {
-                                await uploadBytes(profileStorageRef, clientProfileBlob, { contentType: 'image/jpeg' });
-                                const profilePictureUrl = await getDownloadURL(profileStorageRef);
+                                const profilePictureUrl = (await uploadProfilePhoto(clientProfileBlob, {storage, ref, uploadBytes, getDownloadURL, basePath: `companies/${currentCompanyId}/clients/${savedClientId}`})).url;
                                 await updateDoc(clientRef, {
                                     profilePictureUrl,
                                     profilePictureUpdatedAt: serverTimestamp(),
@@ -7213,11 +7213,7 @@ if (preSaleBtn) {
                                     profilePictureUpdatedAt: serverTimestamp(),
                                     profilePictureUpdatedBy: currentCollectorUsername
                                 });
-                                try {
-                                    await deleteObject(profileStorageRef);
-                                } catch (deleteError) {
-                                    if (deleteError?.code !== 'storage/object-not-found') console.warn('Não foi possível apagar o arquivo antigo da foto:', deleteError);
-                                }
+                                // Preserve prior photo objects; removal only clears the saved reference.
                             }
                         } catch (profileError) {
                             profilePictureWarning = true;
@@ -9113,84 +9109,18 @@ function showReportDateModal() {
 }
 
         function showCropperModal(file, onCropped = handleProfilePictureChange) {
-            const cropperModal = document.getElementById('cropperModal');
-            if (!cropperModal || !file) return;
-
-            cropperModal.innerHTML = `
-                <header class="modal-header">
-                    <button type="button" id="closeCropperModal"><i data-lucide="x"></i></button>
-                    <span class="modal-title">${translations[currentLang]?.cropImage || 'Recortar imagem'}</span>
-                </header>
-                <div class="modal-content-wrapper">
-                    <div id="cropper-container" class="container"><img id="cropper-image" alt="Imagem para recorte"></div>
-                </div>
-                <div class="action-buttons" style="display:flex; gap:10px;">
-                    <button type="button" class="btn-secondary" id="cancelCropBtn">${translations[currentLang]?.cancel || 'Cancelar'}</button>
-                    <button type="button" class="btn-primary" id="confirmCropBtn"><i data-lucide="check-circle"></i> ${translations[currentLang]?.confirmCrop || 'Confirmar'}</button>
-                </div>`;
-            cropperModal.classList.add('active');
-            lucide.createIcons({ nodes: cropperModal.querySelectorAll('[data-lucide]') });
-
-            const image = cropperModal.querySelector('#cropper-image');
-            const objectUrl = URL.createObjectURL(file);
-            image.src = objectUrl;
-            let cropper = null;
-
-            const cleanup = () => {
-                cropper?.destroy();
-                cropper = null;
-                URL.revokeObjectURL(objectUrl);
-                cropperModal.classList.remove('active');
-                cropperModal.replaceChildren();
-            };
-            image.addEventListener('load', () => {
-                cropper = new Cropper(image, { aspectRatio: 1, viewMode: 1, background: false, autoCropArea: 1 });
-            }, { once: true });
-            cropperModal.querySelector('#closeCropperModal').addEventListener('click', cleanup);
-            cropperModal.querySelector('#cancelCropBtn').addEventListener('click', cleanup);
-            cropperModal.querySelector('#confirmCropBtn').addEventListener('click', () => {
-                if (!cropper) return;
-                cropper.getCroppedCanvas({ width: 256, height: 256, imageSmoothingQuality: 'high' }).toBlob((blob) => {
-                    if (!blob) {
-                        showToast('Não foi possível processar a imagem.', true);
-                        return;
-                    }
-                    cleanup();
-                    onCropped(blob);
-                }, 'image/jpeg', 0.86);
-            });
+            return openPhotoCropper(file, { modal: document.getElementById('cropperModal'), onCropped: onCropped, toast: showToast, lang: currentLang, quality: .86, useHistory: false });
         }
 
         async function handleProfilePictureChange(blob) {
             if (!blob) return;
-            const profileImageView = document.getElementById('profile-view-img');
-            const headerImageView = document.getElementById('header-profile-img');
-
-            const localUrl = URL.createObjectURL(blob);
-            profileImageView.src = localUrl;
-            headerImageView.src = localUrl;
-            profileImageView.classList.add('loading');
-            
-            try {
-    // 1. Crear referencia en Firebase Storage
-    const storageRef = ref(storage, `collectors/${currentCollectorUsername}/profile.jpg`);
-
-    // 2. Subir el archivo (blob ya viene recortado)
-    await uploadBytes(storageRef, blob);
-
-    // 3. Obtener la URL de descarga
-    const downloadURL = await getDownloadURL(storageRef);
-
-    // 4. Guardar la URL en Firestore (igual que antes)
-    const collectorRef = doc(db, 'collectors', currentCollectorUsername);
-    await setDoc(collectorRef, { profilePictureUrl: downloadURL }, { merge: true });
-    showToast('Foto de perfil atualizada!');
-} catch (error) {
-    console.error("Error al actualizar foto de perfil con Firebase Storage: ", error);
-    showToast('Falha ao atualizar a foto de perfil.', true);
-} finally {
-    profileImageView.classList.remove('loading');
-}
+            if (!auth.currentUser || !currentCompanyId || !currentCollectorUsername) { showToast('Sessão indisponível. Entre novamente antes de trocar a foto.', true); return; }
+            return saveProfilePhoto(blob, { storage, ref, uploadBytes, getDownloadURL, basePath: `companies/${currentCompanyId}/collectors/${currentCollectorUsername}`,
+                write: url => setDoc(doc(db, 'collectors', currentCollectorUsername), { profilePictureUrl: url }, { merge: true }),
+                images: [document.getElementById('profile-view-img'), document.getElementById('header-profile-img')],
+                toast: showToast, lang: currentLang,
+                onSuccess: url => { if (currentCollectorData) currentCollectorData.profilePictureUrl = url; }
+            });
         }
 
         function showView(viewName) {
@@ -9400,10 +9330,7 @@ function showReportDateModal() {
                         toggle.disabled = false;
                     }
                 }
-                if (e.target.id === 'profile-pic-input') {
-                    const file = e.target.files[0];
-                    if (file) showCropperModal(file);
-                }
+                if (e.target.id === 'profile-pic-input') { const file = e.target.files?.[0]; e.target.value = ''; if (file) showCropperModal(file); }
             });
 
             const clientsView = document.getElementById('clients-view');

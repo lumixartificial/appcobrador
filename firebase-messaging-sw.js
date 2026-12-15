@@ -1,10 +1,11 @@
-const SW_VERSION = "v6.23-renovado-pdf-producao-20261214";
+const SW_VERSION = "v6.25-fotos-producao-20261214";
 const CACHE_PREFIX = 'lumix-cobrador-';
 const SHELL_CACHE = `${CACHE_PREFIX}shell-${SW_VERSION}`;
 const RUNTIME_CACHE = `${CACHE_PREFIX}runtime-${SW_VERSION}`;
 const APP_SHELL = [
   './',
   './index.html',
+  './profile-photo.mjs?v=20261211-fotos-1',
   './loan-renewal.mjs?v=20261214-renovado-1',
   './daily-listings.mjs?v=20261210-listagem-completa',
   './manifest.json',
@@ -32,6 +33,7 @@ self.addEventListener('install', event => {
     const shell = await caches.open(SHELL_CACHE);
     await shell.addAll(APP_SHELL);
     const runtime = await caches.open(RUNTIME_CACHE);
+    await runtime.put('./profile-photo.mjs?v=20261211-fotos-1', await shell.match('./profile-photo.mjs?v=20261211-fotos-1'));
     await runtime.put('./loan-renewal.mjs?v=20261214-renovado-1', await shell.match('./loan-renewal.mjs?v=20261214-renovado-1'));
     await runtime.put('./daily-listings.mjs?v=20261210-listagem-completa', await shell.match('./daily-listings.mjs?v=20261210-listagem-completa'));
     await Promise.allSettled(OPTIONAL_STATIC_ASSETS.map(url => runtime.add(url)));
