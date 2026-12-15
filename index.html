@@ -952,6 +952,7 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.5.12/cropper.min.js"></script>
 
     <script type="module">
+        import { createRenewalInfo, renewalBadgeHtml } from "./loan-renewal.mjs?v=20261214-renovado-1";
         import { paymentDaySummary, shouldCollectToday, operationalDayKey } from "./daily-listings.mjs?v=20261210-listagem-completa";
         import { calculateLoanDetails } from "./loan-calculations.js?v=20261124-parcelas-atrasadas";
         import { createPaymentTimingSnapshot, readPaymentTiming } from "./payment-timing.mjs?v=20261103-1600";
@@ -2387,6 +2388,9 @@ async function showRefinanceModal(clientId, notificationId) {
 
             // 2. Añadir el nuevo préstamo al array del cliente (activando el multi-préstamo)
             console.log("[COBRADOR-APP] Aprobando refinanciamento. Añadiendo nuevo préstamo...");
+            const renewalSnapshot = await getDoc(clientRef);
+            if (!renewalSnapshot.exists()) throw new Error('Cadastro do cliente não encontrado.');
+            loanSpecificData.renewalInfo = createRenewalInfo(renewalSnapshot.data().loans || [], loanSpecificData.startDate, calculateLoanDetails);
             await updateDoc(clientRef, {
                 loans: arrayUnion(loanSpecificData)
             });
@@ -4407,17 +4411,9 @@ const paymentDayLabelHtml = `
                                             loanStartDate.getMonth() === todayStart.getMonth() &&
                                             loanStartDate.getFullYear() === todayStart.getFullYear();
                     
-                    if (isLoanFromToday) {
-                        const totalLoansCount = client.loans ? client.loans.length : 0;
-                        const isEs = langCode === 'es';
-                        
-                        if (totalLoansCount > 1) {
-                            typeLabel = 'RENOVADO'; 
-                            typeColor = 'var(--accent-purple)'; 
-                        } else {
-                            typeLabel = isEs ? 'NUEVO' : 'NOVO';
-                            typeColor = '#0ea5e9'; 
-                        }
+                    if (isLoanFromToday && loanIndex === 0 && (!client.loans || client.loans.length === 1)) {
+                        typeLabel = { pt: 'NOVO', es: 'NUEVO', en: 'NEW' }[langCode] || 'NOVO';
+                        typeColor = '#0ea5e9';
                     }
                 }
 
@@ -4446,20 +4442,11 @@ const paymentDayLabelHtml = `
                     secondaryLabelHtml = `<span style="font-size: 0.9em; color: var(--text-secondary); font-weight: 800; text-transform: uppercase; margin-top: 4px;">${freqText}</span>`;
                     mainValueColor = 'var(--accent-green)';
 
-                    if (isLoanFromToday) {
-                        // NOVEDAD DEL DÍA: Identificar si es nuevo o renovación
-                        if (loanIndex === 0 && (!client.loans || client.loans.length === 1)) {
-                            bottomStatusText = translations[currentLang].newClientStatus;
-                            // Estilo Azul Cielo para Cliente Nuevo
-                            bottomStatusStyle = 'color: #0369a1; background-color: #e0f2fe; font-weight: 800; border: 1px solid #7dd3fc;';
-                        } else {
-                            bottomStatusText = translations[currentLang].renewalStatus;
-                            // Estilo Morado Suave para Renovación
-                            bottomStatusStyle = 'color: #7e22ce; background-color: #f3e8ff; font-weight: 800; border: 1px solid #d8b4fe;';
-                        }
+                    if (isLoanFromToday && loanIndex === 0 && (!client.loans || client.loans.length === 1)) {
+                        bottomStatusText = translations[currentLang].newClientStatus;
+                        bottomStatusStyle = 'color: #0369a1; background-color: #e0f2fe; font-weight: 800; border: 1px solid #7dd3fc;';
                     } else {
-                        // CLIENTES DE DÍAS ANTERIORES: Volver al estado normal (ROJO)
-                        bottomStatusText = translations[currentLang].statusToPay; 
+                        bottomStatusText = translations[currentLang].statusToPay;
                         bottomStatusStyle = 'color: #ffffff; background-color: #dc3545; font-weight: 800; border: 1px solid #b91c1c; box-shadow: 0 2px 4px rgba(220, 53, 69, 0.2);';
                     }
                 }
@@ -4519,6 +4506,7 @@ const paymentDayLabelHtml = `
                         <h4 class="client-name" style="margin: 0; font-size: 1.1em; color: var(--text-primary); font-weight: 700; line-height: 1.2; display: flex; align-items: center; flex-wrap: wrap;">
                             ${client.name} 
                             ${loanIndexBadge}
+                            ${renewalBadgeHtml(client, loanIndex, displayLoan.status, langCode)}
                         </h4>
                         ${paymentDayLabelHtml}
                         <button class="collection-wp-btn" 
@@ -6158,7 +6146,84 @@ function showVerificationModal(clientId, historyIndex, loanIndex, notificationId
          * @param {object} clientData - Datos del cliente (name, email, password, username).
          * @returns {Blob} - El PDF generado como un Blob.
          */
+        function getClientAccessLink() {
+            return 'https://cliente.lumixmarketing.com/';
+        }
+
+        function getClientAccessMessages() {
+            const messages = {
+                pt: { incomplete: 'Dados de acesso incompletos. Não foi possível gerar o PDF.', loanCreated: 'Novo empréstimo criado com sucesso. O cliente mantém o acesso existente.', generating: 'Gerando PDF...', generationFailed: 'Não foi possível gerar o PDF de acesso. Tente novamente.', download: 'PDF baixado. Compartilhe o arquivo pelo aplicativo de sua preferência.', shareFailedDownload: 'Não foi possível abrir o compartilhamento. O PDF foi baixado para envio manual.', failed: 'Não foi possível compartilhar ou baixar o PDF. Tente novamente.', title: 'Acesso', greeting: 'Segue seu acesso ao portal do cliente.' },
+                es: { incomplete: 'Datos de acceso incompletos. No se pudo generar el PDF.', loanCreated: 'Nuevo préstamo creado. El cliente mantiene su acceso existente.', generating: 'Generando PDF...', generationFailed: 'No se pudo generar el PDF de acceso. Inténtelo de nuevo.', download: 'PDF descargado. Comparta el archivo desde la aplicación que prefiera.', shareFailedDownload: 'No se pudo abrir el menú para compartir. Se descargó el PDF para enviarlo manualmente.', failed: 'No se pudo compartir ni descargar el PDF. Inténtelo de nuevo.', title: 'Acceso', greeting: 'Estos son sus datos de acceso al portal del cliente.' },
+                en: { incomplete: 'Access details are incomplete. The PDF could not be generated.', loanCreated: 'New loan created. The client keeps their existing access.', generating: 'Generating PDF...', generationFailed: 'Could not generate the access PDF. Try again.', download: 'PDF downloaded. Share it using your preferred app.', shareFailedDownload: 'Could not open sharing. The PDF was downloaded for manual sharing.', failed: 'Could not share or download the PDF. Try again.', title: 'Access', greeting: 'Here are your client portal access details.' }
+            };
+            return messages[currentLang] || messages.pt;
+        }
+
+        function validateClientAccessData(data) {
+            if (!data || typeof data.name !== 'string' || !data.name.trim()
+                || typeof data.username !== 'string' || !data.username.trim()
+                || typeof data.password !== 'string' || !data.password.trim()) {
+                throw new Error(getClientAccessMessages().incomplete);
+            }
+            return { name: data.name.trim(), username: data.username.trim(), password: data.password };
+        }
+
+        function escapeClientAccessText(value) {
+            return value.replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character]));
+        }
+
+        async function shareClientAccessPDF(data) {
+            const copy = getClientAccessMessages();
+            let access;
+            try { access = validateClientAccessData(data); }
+            catch (error) { showToast(error.message, true); return 'invalid'; }
+
+            let pdfBlob;
+            try {
+                pdfBlob = await generateClientAccessPDF(access);
+                if (!pdfBlob || !pdfBlob.size) throw new Error('empty-pdf');
+            } catch {
+                showToast(copy.generationFailed, true);
+                return 'generation-failed';
+            }
+
+            const safeName = access.name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '').replace(/\s+/g, '_').slice(0, 80) || 'Cliente';
+            let file;
+            try { file = new File([pdfBlob], `Acesso_Cliente_${safeName}.pdf`, { type: 'application/pdf' }); }
+            catch { showToast(copy.generationFailed, true); return 'generation-failed'; }
+            const download = message => {
+                const url = URL.createObjectURL(pdfBlob);
+                const link = document.createElement('a');
+                link.href = url; link.download = file.name;
+                try { document.body.appendChild(link); link.click(); }
+                finally { link.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000); }
+                showToast(message);
+            };
+            let canShare = false;
+            try { canShare = typeof navigator.share === 'function' && typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] }); }
+            catch { canShare = false; }
+
+            try {
+                if (canShare) {
+                    try {
+                        await navigator.share({ files: [file], title: `${copy.title} - ${access.name}`, text: `${access.name}, ${copy.greeting}` });
+                        return 'shared';
+                    } catch (error) {
+                        if (error?.name === 'AbortError') return 'cancelled';
+                        download(copy.shareFailedDownload);
+                        return 'downloaded-after-share-failure';
+                    }
+                }
+                download(copy.download);
+                return 'downloaded';
+            } catch {
+                showToast(copy.failed, true);
+                return 'failed';
+            }
+        }
+
         async function generateClientAccessPDF(clientData) {
+            clientData = validateClientAccessData(clientData);
             // Usa la instancia global de jsPDF cargada en el <head>
             const { jsPDF } = window.jspdf;
             
@@ -6279,7 +6344,7 @@ function showVerificationModal(clientId, historyIndex, loanIndex, notificationId
             // --- FIN: CORRECCIÓN DE DISEÑO 5/5 ---
             
             const linkText = 'Acessar o Portal do Cliente';
-            const appLink = 'https://cliente.lumixmarketing.com';
+            const appLink = getClientAccessLink();
             const btnHeight = 10;
             const btnWidth = cardWidth - 10; // 74mm
             const btnX = (width - btnWidth) / 2; // Centrado
@@ -7062,6 +7127,9 @@ if (preSaleBtn) {
                     
                     if (isNewLoan) {
                         const clientRef = doc(db, 'companies', currentCompanyId, 'clients', clientIdToSave);
+                        const renewalSnapshot = await getDoc(clientRef);
+                        if (!renewalSnapshot.exists()) throw new Error('Cadastro do cliente não encontrado.');
+                        loanSpecificData.renewalInfo = createRenewalInfo(renewalSnapshot.data().loans || [], loanSpecificData.startDate, calculateLoanDetails);
                         await updateDoc(clientRef, {
                             loans: arrayUnion(loanSpecificData)
                         });
@@ -7117,7 +7185,7 @@ if (preSaleBtn) {
     ...clientGeneralData,
     authUid: newClientAuthUid,
     // Si el botón de preventa fue presionado, el array de préstamos va vacío
-    loans: isPreSaleAction ? [] : [loanSpecificData], 
+    loans: isPreSaleAction ? [] : [{ ...loanSpecificData, renewalInfo: createRenewalInfo([], loanSpecificData.startDate, calculateLoanDetails) }], 
     fcmTokens: [],
     notifications: []
 };
@@ -7163,14 +7231,14 @@ if (preSaleBtn) {
                     }
 
                     window.history.back();
-                    const successToastMessage = isEditMode ? translations[currentLang].clientUpdatedSuccess : translations[currentLang].clientRegisteredSuccess;
+                    const successToastMessage = isNewLoan ? getClientAccessMessages().loanCreated : (isEditMode ? translations[currentLang].clientUpdatedSuccess : translations[currentLang].clientRegisteredSuccess);
                     showToast(successToastMessage);
                     if (profilePictureWarning) {
                         setTimeout(() => showToast('Cliente salvo, mas não foi possível atualizar a foto de identificação.', true), 300);
                     }
                     if (clientProfilePreviewObjectUrl) URL.revokeObjectURL(clientProfilePreviewObjectUrl);
 
-                    if (!isEditMode) { 
+                    if (!isEditMode && !isNewLoan) {
                         setTimeout(() => { showShareCredentialsModal(clientGeneralData, isEditMode); }, 400);
                     }
                 } catch (error) {
@@ -7233,9 +7301,11 @@ if (preSaleBtn) {
         
 
         function showShareCredentialsModal(clientData, isEditMode) {
+            try { clientData = validateClientAccessData(clientData); }
+            catch (error) { showToast(error.message, true); return; }
             const modal = document.getElementById('shareCredentialsModal');
             const titleKey = isEditMode ? 'clientUpdatedSuccess' : 'clientRegisteredSuccess';
-            const appLink = 'https://cliente.lumixmarketing.com'; // Link actualizado
+            const appLink = getClientAccessLink(); // Link actualizado
 
             // --- INICIO DE LA CORRECCIÓN EN EL HTML DEL MODAL ---
             modal.innerHTML = `
@@ -7253,10 +7323,10 @@ if (preSaleBtn) {
                             </div>
                             <div>
                                 <!-- CORREGIDO: data-lang-key="username" y valor clientData.username -->
-                                <strong data-lang-key="username"></strong>: ${clientData.username}
+                                <strong data-lang-key="username"></strong>: ${escapeClientAccessText(clientData.username)}
                             </div>
                             <div>
-                                <strong data-lang-key="password"></strong>: ${clientData.password}
+                                <strong data-lang-key="password"></strong>: ${escapeClientAccessText(clientData.password)}
                             </div>
                         </div>
                     </div>
@@ -7283,55 +7353,13 @@ if (preSaleBtn) {
             // --- INICIO: LÓGICA DEL BOTÓN DE COMPARTIR PDF (Sin cambios) ---
             document.getElementById('share-credentials-pdf-btn').addEventListener('click', async (e) => {
                 const shareBtn = e.currentTarget;
+                if (shareBtn.disabled) return;
                 const originalHTML = shareBtn.innerHTML;
                 shareBtn.disabled = true;
-                shareBtn.innerHTML = `<i data-lucide="loader-circle" style="animation: spin 1s linear infinite;"></i> Gerando PDF...`;
-                lucide.createIcons({nodes: [shareBtn.querySelector('i')]});
-
-                try {
-                    // 1. Generar el PDF usando la nueva función (ahora corregida)
-                    const pdfBlob = await generateClientAccessPDF(clientData);
-                    const pdfFile = new File([pdfBlob], `Acesso_Cliente_${clientData.name.replace(/\s/g, '_')}.pdf`, { type: 'application/pdf' });
-
-                    // 2. Verificar si el navegador soporta 'navigator.share' para archivos
-                    if (navigator.share && navigator.canShare && navigator.canShare({ files: [pdfFile] })) {
-                        
-                        // 3. Usar la API de Share nativa
-                        const shareData = {
-                            files: [pdfFile],
-                            title: `Acesso - ${clientData.name}`,
-                            text: `Olá ${clientData.name}! Segue seu acesso ao portal do cliente.`
-                        };
-
-                        await navigator.share(shareData);
-                        console.log('PDF compartido com sucesso via API nativa.');
-                        
-                    } else {
-                        // 4. Fallback: Si no soporta 'share', forzar el 'download'
-                        console.warn("API Web Share (para arquivos) não suportada. Recorrendo ao download.");
-                        const link = document.createElement('a');
-                        link.href = URL.createObjectURL(pdfBlob);
-                        link.download = pdfFile.name;
-                        document.body.appendChild(link);
-                        link.click();
-                        document.body.removeChild(link);
-                        showToast('PDF baixado. O compartilhamento nativo não é suportado neste navegador.');
-                    }
-
-                } catch (err) {
-                    console.error("Erro ao gerar ou compartilhar PDF:", err);
-                    // No mostrar error si el usuario simplemente canceló la ventana de compartir
-                    if (err.name !== 'AbortError') { 
-                        showToast('Erro ao compartilhar o PDF.', true);
-                    }
-                } finally {
-                    // 5. Restaurar el botón
-                    shareBtn.disabled = false;
-                    shareBtn.innerHTML = originalHTML;
-                    lucide.createIcons({nodes: [shareBtn.querySelector('i')]});
-                }
+                shareBtn.textContent = getClientAccessMessages().generating;
+                try { await shareClientAccessPDF(clientData); }
+                finally { shareBtn.disabled = false; shareBtn.innerHTML = originalHTML; lucide.createIcons({ nodes: [shareBtn.querySelector('i')] }); }
             });
-            // --- FIN: LÓGICA DEL BOTÓN ---
         }
 
 
